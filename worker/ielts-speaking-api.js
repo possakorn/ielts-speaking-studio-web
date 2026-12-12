@@ -100,12 +100,16 @@ export default {
       let code = "UNKNOWN";
       if (message.startsWith("Missing GITHUB_APP_ID")) code = "MISSING_APP_ID_OR_KEY";
       else if (message.startsWith("STAGE_")) {
-        const stage = message.slice(6).split("_HTTP_")[0];
-        const status = message.match(/_HTTP_([0-9]{3})$/)?.[1];
-        const kind = message.match(/_(FETCH_OR_PARSE|PARSE|OTHER)$/)?.[1];
-        if (allowed.has(stage)) code = "STAGE_" + stage + (status ? "_HTTP_" + status : kind ? "_" + kind : "");
+        // Match the longest known stage prefix first, preserving safe error suffixes.
+        const stage = [...allowed].sort((a, b) => b.length - a.length)
+          .find(s => message === "STAGE_" + s || message.startsWith("STAGE_" + s + "_"));
+        if (stage) {
+          const suffix = message.slice(("STAGE_" + stage).length);
+          code = /^(_HTTP_[0-9]{3}|_FETCH_OR_PARSE|_PARSE|_OTHER)?$/.test(suffix)
+            ? "STAGE_" + stage + suffix : "STAGE_" + stage;
+        }
       }
-      return textResponse(JSON.stringify({ ok: false, diagnostic: code, workerVersion: "2026-12-12-diagnostic-v3" }), 502, "application/json; charset=utf-8");
+      return textResponse(JSON.stringify({ ok: false, diagnostic: code, workerVersion: "2026-12-12-diagnostic-v4" }), 502, "application/json; charset=utf-8");
     }
   }
 };
