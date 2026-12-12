@@ -50,18 +50,32 @@ async function github(url, bearer, options = {}) {
   if (!response.ok) throw Error("GitHub request failed (" + response.status + ")");
   return response.json();
 }
-async function loadData(env) {
-  const jwt = await appJwt(env);
-  // Resolves the installation for this exact private repository: no manual ID needed.
-  const installation = await github(GH + "/repos/" + REPOSITORY + "/installation", jwt);
-  if (!Number.isInteger(installation.id)) throw Error("Installation ID unavailable");
-  const installationToken = await github(GH + "/app/installations/" + installation.id + "/access_tokens",
-    jwt, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permissions: { contents: "read" } }) });
-  const file = await github(GH + "/repos/" + REPOSITORY + "/contents/" + DATA_PATH, installationToken.token);
-  if (file.encoding !== "base64" || !file.content) throw Error("Expected Base64 JSON content");
-  const bytes = Uint8Array.from(atob(file.content.replace(/\s/g, "")), c => c.charCodeAt(0));
-  return JSON.parse(new TextDecoder().decode(bytes));
+async function atStage(stage, callback) {
+  try { return await callback(); }
+  catch (error) {
+    // Stage only: never return GitHub responses, credentials, PEM material, or JWTs.
+    console.error("IELTS stage failed:", stage, String(error?.name || "Error"));
+    throw new Error("STAGE_" + stage);
+  }
 }
+async function loadData(env) {
+  if (!env.GITHUB_APP_ID || !env.GITHUB_PRIVATE_KEY) throw Error("Missing GITHUB_APP_ID or GITHUB_PRIVATE_KEY");
+  const jwt = await atStage("APP_JWT", () => appJwt(env));
+  const installation = await atStage("INSTALLATION_LOOKUP",
+    () => github(GH + "/repos/" + REPOSITORY + "/installation", jwt));
+  if (!Number.isInteger(installation.id)) throw Error("STAGE_INSTALLATION_ID");
+  const installationToken = await atStage("INSTALLATION_TOKEN",
+    () => github(GH + "/app/installations/" + installation.id + "/access_tokens",
+      jwt, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permissions: { contents: "read" } }) }));
+  const file = await atStage("FILE_FETCH",
+    () => github(GH + "/repos/" + REPOSITORY + "/contents/" + DATA_PATH, installationToken.token));
+  return atStage("FILE_DECODE", async () => {
+    if (file.encoding !== "base64" || !file.content) throw Error("Unexpected data format");
+    const bytes = Uint8Array.from(atob(file.content.replace(/\\s/g, "")), c => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  });
+}
+
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
@@ -77,13 +91,13 @@ export default {
       // Return an intentionally limited diagnostic. No secrets or response payloads are exposed.
       // This endpoint remains behind Cloudflare Access.
       const message = String(error?.message || "");
+      const allowed = new Set([
+        "APP_JWT", "INSTALLATION_LOOKUP", "INSTALLATION_ID",
+        "INSTALLATION_TOKEN", "FILE_FETCH", "FILE_DECODE"
+      ]);
       let code = "UNKNOWN";
       if (message.startsWith("Missing GITHUB_APP_ID")) code = "MISSING_APP_ID_OR_KEY";
-      else if (message === "Invalid PEM secret") code = "INVALID_PEM";
-      else if (message.startsWith("GitHub request failed (")) code = "GITHUB_HTTP_" + (message.match(/[0-9]{3}/)?.[0] || "UNKNOWN");
-      else if (/key|pkcs8|crypto|algorithm/i.test(message)) code = "KEY_IMPORT_OR_SIGNING";
-      else if (message === "Installation ID unavailable") code = "INSTALLATION_NOT_FOUND";
-      else if (message === "Expected Base64 JSON content") code = "UNEXPECTED_GITHUB_FILE_FORMAT";
+      else if (message.startsWith("STAGE_") && allowed.has(message.slice(6))) code = message;
       return textResponse(JSON.stringify({ ok: false, diagnostic: code }), 502, "application/json; charset=utf-8");
     }
   }
