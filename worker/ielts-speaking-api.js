@@ -47,12 +47,15 @@ async function github(url, bearer, options = {}) {
   try {
     response = await fetch(url, {
       ...options, headers: { ...headers, Authorization: "Bearer " + bearer, ...(options.headers || {}) },
-      redirect: "error"
+      // Supported on the configured compatibility date. Never follow redirects with credentials.
+      redirect: "manual"
     });
   } catch (error) {
     // Distinguish a transport or request-configuration failure from a GitHub API response.
     throw new Error("GITHUB_FETCH_" + (error?.name === "TypeError" ? "TYPE_ERROR" : "OTHER"));
   }
+  if (response.status >= 300 && response.status < 400)
+    throw Error("GITHUB_REDIRECT_BLOCKED");
   if (!response.ok) throw Error("GitHub request failed (" + response.status + ")");
   try { return await response.json(); }
   catch { throw new Error("GITHUB_RESPONSE_PARSE"); }
@@ -68,6 +71,7 @@ async function atStage(stage, callback) {
       : errorMessage === "GITHUB_FETCH_TYPE_ERROR" ? "_FETCH_TYPE_ERROR"
       : errorMessage === "GITHUB_FETCH_OTHER" ? "_FETCH_OTHER"
       : errorMessage === "GITHUB_RESPONSE_PARSE" ? "_RESPONSE_PARSE"
+      : errorMessage === "GITHUB_REDIRECT_BLOCKED" ? "_REDIRECT_BLOCKED"
       : "_OTHER";
     throw new Error("STAGE_" + stage + category);
   }
@@ -117,11 +121,11 @@ export default {
           .find(s => message === "STAGE_" + s || message.startsWith("STAGE_" + s + "_"));
         if (stage) {
           const suffix = message.slice(("STAGE_" + stage).length);
-          code = /^(_HTTP_[0-9]{3}|_FETCH_TYPE_ERROR|_FETCH_OTHER|_RESPONSE_PARSE|_OTHER)?$/.test(suffix)
+          code = /^(_HTTP_[0-9]{3}|_FETCH_TYPE_ERROR|_FETCH_OTHER|_RESPONSE_PARSE|_REDIRECT_BLOCKED|_OTHER)?$/.test(suffix)
             ? "STAGE_" + stage + suffix : "STAGE_" + stage;
         }
       }
-      return textResponse(JSON.stringify({ ok: false, diagnostic: code, workerVersion: "2026-12-12-diagnostic-v5" }), 502, "application/json; charset=utf-8");
+      return textResponse(JSON.stringify({ ok: false, diagnostic: code, workerVersion: "2026-12-12-diagnostic-v6" }), 502, "application/json; charset=utf-8");
     }
   }
 };
