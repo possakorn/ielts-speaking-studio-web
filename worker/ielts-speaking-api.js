@@ -80,7 +80,7 @@ export default {
       let code = "UNKNOWN";
       if (message.startsWith("Missing GITHUB_APP_ID")) code = "MISSING_APP_ID_OR_KEY";
       else if (message === "Invalid PEM secret") code = "INVALID_PEM";
-      else if (/GitHub request failed \\(\\d+\\)/.test(message)) code = "GITHUB_HTTP_" + message.match(/\\((\\d+)\\)/)[1];
+      else if (message.startsWith("GitHub request failed (")) code = "GITHUB_HTTP_" + (message.match(/[0-9]{3}/)?.[0] || "UNKNOWN");
       else if (/key|pkcs8|crypto|algorithm/i.test(message)) code = "KEY_IMPORT_OR_SIGNING";
       else if (message === "Installation ID unavailable") code = "INSTALLATION_NOT_FOUND";
       else if (message === "Expected Base64 JSON content") code = "UNEXPECTED_GITHUB_FILE_FORMAT";
