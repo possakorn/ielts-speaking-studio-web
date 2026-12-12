@@ -76,7 +76,7 @@ async function atStage(stage, callback) {
     throw new Error("STAGE_" + stage + category);
   }
 }
-async function loadData(env) {
+async function loadPrivateFile(env, path) {
   if (!env.GITHUB_APP_ID || !env.GITHUB_PRIVATE_KEY) throw Error("Missing GITHUB_APP_ID or GITHUB_PRIVATE_KEY");
   const jwt = await atStage("APP_JWT", () => appJwt(env));
   const installation = await atStage("INSTALLATION_LOOKUP",
@@ -86,14 +86,23 @@ async function loadData(env) {
     () => github(GH + "/app/installations/" + installation.id + "/access_tokens",
       jwt, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permissions: { contents: "read" } }) }));
   const file = await atStage("FILE_FETCH",
-    () => github(GH + "/repos/" + REPOSITORY + "/contents/" + DATA_PATH, installationToken.token));
+    () => github(GH + "/repos/" + REPOSITORY + "/contents/" + path, installationToken.token));
   return atStage("FILE_DECODE", async () => {
     if (file.encoding !== "base64" || !file.content) throw Error("Unexpected data format");
     const bytes = Uint8Array.from(atob(file.content.replace(/\\s/g, "")), c => c.charCodeAt(0));
-    return JSON.parse(new TextDecoder().decode(bytes));
+    return new TextDecoder().decode(bytes);
   });
 }
-
+async function loadData(env) {
+  return JSON.parse(await loadPrivateFile(env, DATA_PATH));
+}
+async function loadStudioHtml(env) {
+  const html = await loadPrivateFile(env, "index.html");
+  // The template lives only in the private repository. Its historical data must
+  // come from the same-origin Access-protected API, not from a public asset.
+  return html.replaceAll("./data/speaking-data.json", "/api/history")
+    .replaceAll("data/speaking-data.json", "/api/history");
+}
 
 function dashboardHtml() {
   return `<!doctype html>
@@ -180,9 +189,15 @@ export default {
     const path = new URL(request.url).pathname;
     if (request.method !== "GET") return textResponse("Method not allowed", 405);
     if (path === "/") return Response.redirect(new URL("/dashboard", request.url).toString(), 302);
-    if (path === "/dashboard") return textResponse(dashboardHtml(), 200, "text/html; charset=utf-8");
-    if (path !== "/api/history") return textResponse("Not found", 404);
+    if (path !== "/api/history" && path !== "/dashboard") return textResponse("Not found", 404);
     try {
+      if (path === "/dashboard") {
+        const html = await loadStudioHtml(env);
+        const response = textResponse(html, 200, "text/html; charset=utf-8");
+        response.headers.set("X-Frame-Options", "DENY");
+        response.headers.set("Referrer-Policy", "no-referrer");
+        return response;
+      }
       const data = await loadData(env);
       return textResponse(JSON.stringify(data), 200, "application/json; charset=utf-8");
     } catch (error) {
