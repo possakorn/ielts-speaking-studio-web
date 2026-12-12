@@ -74,7 +74,17 @@ export default {
     } catch (error) {
       // Never reflect private keys, API tokens or GitHub response bodies.
       console.error("IELTS data retrieval failed:", String(error.message).slice(0,140));
-      return textResponse("Private GitHub data is not available. Check Worker secrets and GitHub App installation.", 502);
+      // Return an intentionally limited diagnostic. No secrets or response payloads are exposed.
+      // This endpoint remains behind Cloudflare Access.
+      const message = String(error?.message || "");
+      let code = "UNKNOWN";
+      if (message.startsWith("Missing GITHUB_APP_ID")) code = "MISSING_APP_ID_OR_KEY";
+      else if (message === "Invalid PEM secret") code = "INVALID_PEM";
+      else if (/GitHub request failed \\(\\d+\\)/.test(message)) code = "GITHUB_HTTP_" + message.match(/\\((\\d+)\\)/)[1];
+      else if (/key|pkcs8|crypto|algorithm/i.test(message)) code = "KEY_IMPORT_OR_SIGNING";
+      else if (message === "Installation ID unavailable") code = "INSTALLATION_NOT_FOUND";
+      else if (message === "Expected Base64 JSON content") code = "UNEXPECTED_GITHUB_FILE_FORMAT";
+      return textResponse(JSON.stringify({ ok: false, diagnostic: code }), 502, "application/json; charset=utf-8");
     }
   }
 };
