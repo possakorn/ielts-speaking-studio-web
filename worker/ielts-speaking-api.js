@@ -1,0 +1,80 @@
+// IELTS Speaking Studio – Cloudflare Worker
+// Keep GitHub App credentials in Worker secrets, NEVER in this file.
+// Deploy behind Cloudflare Access ("All traffic", account members restricted).
+const REPOSITORY = "possakorn/ielts-speaking-studio";
+const DATA_PATH = "data/speaking-data.json";
+const GH = "https://api.github.com";
+const headers = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2026-03-10", "User-Agent": "ielts-speaking-reader-worker" };
+
+function textResponse(body, status = 200, type = "text/plain; charset=utf-8") {
+  return new Response(body, {
+    status,
+    headers: { "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+  });
+}
+function b64url(bytes) {
+  let s = ""; for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+function der(tag, bytes) {
+  const n = bytes.length;
+  const len = n < 128 ? [n] : n < 256 ? [0x81, n] : [0x82, n >> 8, n & 255];
+  return Uint8Array.from([tag, ...len, ...bytes]);
+}
+function pkcs8FromPem(pem) {
+  const match = pem.match(/-----BEGIN (RSA )?PRIVATE KEY-----([\s\S]*?)-----END (RSA )?PRIVATE KEY-----/);
+  if (!match || Boolean(match[1]) !== Boolean(match[3])) throw Error("Invalid PEM secret");
+  const raw = Uint8Array.from(atob(match[2].replace(/\s/g, "")), c => c.charCodeAt(0));
+  if (!match[1]) return raw; // already PKCS#8
+  // Wrap GitHub's PKCS#1 RSA private key in an unencrypted PKCS#8 container.
+  const algorithm = Uint8Array.from([0x30,0x0d,0x06,0x09,0x2a,0x86,0x48,0x86,0xf7,0x0d,0x01,0x01,0x01,0x05,0x00]);
+  return der(0x30, Uint8Array.from([0x02,0x01,0x00,...algorithm,...der(0x04,raw)]));
+}
+async function appJwt(env) {
+  if (!env.GITHUB_APP_ID || !env.GITHUB_PRIVATE_KEY) throw Error("Missing GITHUB_APP_ID or GITHUB_PRIVATE_KEY");
+  const key = await crypto.subtle.importKey("pkcs8", pkcs8FromPem(env.GITHUB_PRIVATE_KEY),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const now = Math.floor(Date.now()/1000);
+  const encode = v => b64url(new TextEncoder().encode(JSON.stringify(v)));
+  const head = encode({ alg: "RS256", typ: "JWT" });
+  const claims = encode({ iat: now - 60, exp: now + 540, iss: String(env.GITHUB_APP_ID) });
+  const unsigned = head + "." + claims;
+  const signature = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned)));
+  return unsigned + "." + b64url(signature);
+}
+async function github(url, bearer, options = {}) {
+  const response = await fetch(url, {
+    ...options, headers: { ...headers, Authorization: "Bearer " + bearer, ...(options.headers || {}) },
+    redirect: "error"
+  });
+  if (!response.ok) throw Error("GitHub request failed (" + response.status + ")");
+  return response.json();
+}
+async function loadData(env) {
+  const jwt = await appJwt(env);
+  // Resolves the installation for this exact private repository: no manual ID needed.
+  const installation = await github(GH + "/repos/" + REPOSITORY + "/installation", jwt);
+  if (!Number.isInteger(installation.id)) throw Error("Installation ID unavailable");
+  const installationToken = await github(GH + "/app/installations/" + installation.id + "/access_tokens",
+    jwt, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permissions: { contents: "read" } }) });
+  const file = await github(GH + "/repos/" + REPOSITORY + "/contents/" + DATA_PATH, installationToken.token);
+  if (file.encoding !== "base64" || !file.content) throw Error("Expected Base64 JSON content");
+  const bytes = Uint8Array.from(atob(file.content.replace(/\s/g, "")), c => c.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+export default {
+  async fetch(request, env) {
+    const path = new URL(request.url).pathname;
+    if (request.method !== "GET") return textResponse("Method not allowed", 405);
+    if (path === "/") return textResponse("IELTS Speaking API: Cloudflare Access protected. GET /api/history to load records.");
+    if (path !== "/api/history") return textResponse("Not found", 404);
+    try {
+      const data = await loadData(env);
+      return textResponse(JSON.stringify(data), 200, "application/json; charset=utf-8");
+    } catch (error) {
+      // Never reflect private keys, API tokens or GitHub response bodies.
+      console.error("IELTS data retrieval failed:", String(error.message).slice(0,140));
+      return textResponse("Private GitHub data is not available. Check Worker secrets and GitHub App installation.", 502);
+    }
+  }
+};
