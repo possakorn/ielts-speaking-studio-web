@@ -55,7 +55,8 @@ async function atStage(stage, callback) {
   catch (error) {
     // Stage only: never return GitHub responses, credentials, PEM material, or JWTs.
     console.error("IELTS stage failed:", stage, String(error?.name || "Error"));
-    throw new Error("STAGE_" + stage);
+    const status = String(error?.message || "").match(/^GitHub request failed \(([0-9]{3})\)$/)?.[1];
+    throw new Error("STAGE_" + stage + (status ? "_HTTP_" + status : ""));
   }
 }
 async function loadData(env) {
@@ -97,7 +98,11 @@ export default {
       ]);
       let code = "UNKNOWN";
       if (message.startsWith("Missing GITHUB_APP_ID")) code = "MISSING_APP_ID_OR_KEY";
-      else if (message.startsWith("STAGE_") && allowed.has(message.slice(6))) code = message;
+      else if (message.startsWith("STAGE_")) {
+        const stage = message.slice(6).split("_HTTP_")[0];
+        const status = message.match(/_HTTP_([0-9]{3})$/)?.[1];
+        if (allowed.has(stage)) code = "STAGE_" + stage + (status ? "_HTTP_" + status : "");
+      }
       return textResponse(JSON.stringify({ ok: false, diagnostic: code }), 502, "application/json; charset=utf-8");
     }
   }
