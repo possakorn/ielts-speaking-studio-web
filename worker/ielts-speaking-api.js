@@ -56,7 +56,8 @@ async function atStage(stage, callback) {
     // Stage only: never return GitHub responses, credentials, PEM material, or JWTs.
     console.error("IELTS stage failed:", stage, String(error?.name || "Error"));
     const status = String(error?.message || "").match(/^GitHub request failed \(([0-9]{3})\)$/)?.[1];
-    throw new Error("STAGE_" + stage + (status ? "_HTTP_" + status : ""));
+    const category = status ? "_HTTP_" + status : (error?.name === "TypeError" ? "_FETCH_OR_PARSE" : error?.name === "SyntaxError" ? "_PARSE" : "_OTHER");
+    throw new Error("STAGE_" + stage + category);
   }
 }
 async function loadData(env) {
@@ -101,9 +102,10 @@ export default {
       else if (message.startsWith("STAGE_")) {
         const stage = message.slice(6).split("_HTTP_")[0];
         const status = message.match(/_HTTP_([0-9]{3})$/)?.[1];
-        if (allowed.has(stage)) code = "STAGE_" + stage + (status ? "_HTTP_" + status : "");
+        const kind = message.match(/_(FETCH_OR_PARSE|PARSE|OTHER)$/)?.[1];
+        if (allowed.has(stage)) code = "STAGE_" + stage + (status ? "_HTTP_" + status : kind ? "_" + kind : "");
       }
-      return textResponse(JSON.stringify({ ok: false, diagnostic: code }), 502, "application/json; charset=utf-8");
+      return textResponse(JSON.stringify({ ok: false, diagnostic: code, workerVersion: "2026-12-12-diagnostic-v3" }), 502, "application/json; charset=utf-8");
     }
   }
 };
