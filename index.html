@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IELTS Speaking Studio</title>
+<style>
+:root{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#20332e;background:#f5f7f4}
+*{box-sizing:border-box}body{margin:0}header{background:#153f35;color:white;padding:32px max(5vw,20px)}main{max-width:900px;margin:24px auto;padding:0 18px 50px}
+h1{margin:0;font-size:clamp(27px,5vw,39px)}h2{font-size:20px;margin-top:0}p{line-height:1.55}.eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;opacity:.75}
+.card{background:#fff;border:1px solid #dae4dd;border-radius:16px;padding:22px;margin:16px 0;box-shadow:0 2px 12px #18372b0b}
+button,select,textarea{font:inherit}button{border:0;border-radius:9px;background:#216f59;color:#fff;padding:11px 16px;cursor:pointer}
+button.secondary{background:#e4ede7;color:#1d493e}button:focus,select:focus,textarea:focus{outline:3px solid #90c9b0;outline-offset:2px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}select{padding:10px;border-radius:9px;border:1px solid #b9cbc0;background:#fff}
+textarea{display:block;width:100%;min-height:115px;padding:12px;margin:12px 0;border:1px solid #b9cbc0;border-radius:10px}
+.prompt{font-size:21px;font-weight:600;margin:18px 0}.timer{font-variant-numeric:tabular-nums;font-size:32px;font-weight:700}
+small,.muted{color:#53685e}.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.chip{background:#eaf3ed;border-radius:16px;padding:5px 10px;font-size:13px}
+footer{padding:0 18px 35px;text-align:center;font-size:13px;color:#52675c}
+</style>
+</head>
+<body>
+<header><div class="eyebrow">Practice • Reflect • Improve</div><h1>IELTS Speaking Studio</h1><p>Build confidence through natural speaking, selective corrections and focused repetition.</p></header>
+<main>
+<section class="card"><h2>Speaking practice</h2><p class="muted">Choose an IELTS part and speak your answer out loud before reviewing it.</p>
+<div class="controls"><label for="part">Practice type</label><select id="part"><option value="part1">Part 1 · Everyday life</option><option value="part2">Part 2 · Long turn</option><option value="part3">Part 3 · Discussion</option></select><button id="next">New question</button></div>
+<div class="prompt" id="question" aria-live="polite"></div><div class="controls"><span class="timer" id="time">00:00</span><button id="start">Start timer</button><button class="secondary" id="reset">Reset</button></div>
+</section>
+<section class="card"><h2>Targeted correction routine</h2><p>1. Answer naturally without interruption. 2. Identify two or three important grammar or vocabulary slips. 3. Repeat the corrected phrase. 4. Give your full answer again at a natural pace.</p>
+<div class="chips"><span class="chip">Singular / plural</span><span class="chip">Articles</span><span class="chip">Verb tenses</span><span class="chip">Natural collocations</span><span class="chip">Final consonants</span></div></section>
+<section class="card"><h2>Useful speaking chunks</h2><p><strong>If I had the chance, I would…</strong> — a hypothetical opportunity.</p><p><strong>Build a solid foundation</strong> — establish essential knowledge.</p><p><strong>A five-minute walk from…</strong> — describe walking distance.</p><p><strong>It depends on…</strong> — explain that the answer changes with circumstances.</p></section>
+<section class="card"><h2>Private practice notes</h2><p class="muted">Notes are stored only in this browser on this device. They are not sent to GitHub or any server. Use Export to keep a copy.</p><label for="notes">My corrections and next steps</label><textarea id="notes" placeholder="Today I corrected…"></textarea><div class="controls"><button id="save">Save locally</button><button class="secondary" id="export">Export notes</button><span id="status" aria-live="polite" class="muted"></span></div></section>
+</main>
+<footer>Public-safe standalone edition · No personal records or external data requests included.</footer>
+<script>
+"use strict";
+const prompts={
+part1:["What do you usually do to relax after work?","Do you enjoy visiting cafés? Why?","How often do you exercise?","Do you prefer mornings or evenings?"],
+part2:["Describe a place you enjoy spending time in. You should say where it is, what you do there, who you go with, and why you like it.","Describe a skill you would like to learn. Explain why it interests you and how you would learn it.","Describe a memorable meal you had. Explain where it was and why you remember it."],
+part3:["How have people's health habits changed over time, and what might change in the future?","Should employers encourage staff to develop new skills? Why?","How might technology change education in the future?","If governments invested more in public transport, how would cities change?"]};
+const $=id=>document.getElementById(id);let seconds=0,interval=null,index=-1;
+function next(){const list=prompts[$("part").value];index=(index+1)%list.length;$("question").textContent=list[index]}
+function clock(){const m=Math.floor(seconds/60).toString().padStart(2,"0");const s=(seconds%60).toString().padStart(2,"0");$("time").textContent=m+":"+s}
+$("part").addEventListener("change",()=>{index=-1;next()});$("next").addEventListener("click",next);
+$("start").addEventListener("click",()=>{if(interval){clearInterval(interval);interval=null;$("start").textContent="Resume timer"}else{interval=setInterval(()=>{seconds++;clock()},1000);$("start").textContent="Pause timer"}});
+$("reset").addEventListener("click",()=>{clearInterval(interval);interval=null;seconds=0;clock();$("start").textContent="Start timer"});
+const key="ielts-public-studio-private-notes-v1";try{$("notes").value=localStorage.getItem(key)||""}catch(e){$("status").textContent="Local storage unavailable."}
+$("save").addEventListener("click",()=>{try{localStorage.setItem(key,$("notes").value);$("status").textContent="Saved on this device."}catch(e){$("status").textContent="Could not save locally."}});
+$("export").addEventListener("click",()=>{const blob=new Blob([$("notes").value],{type:"text/plain"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="ielts-practice-notes.txt";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
+next();
+</script>
+</body>
+</html>
