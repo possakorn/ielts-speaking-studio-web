@@ -96,7 +96,7 @@ async function loadData(env) {
 
 
 function dashboardHtml() {
-  return \`<!doctype html>
+  return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Private History · IELTS Speaking Studio</title>
 <style>
@@ -172,7 +172,7 @@ async function load(){
  finally{$("refresh").disabled=false}
 }
 $("search").addEventListener("input",render);$("refresh").addEventListener("click",load);load();
-</script></body></html>\`;
+</script></body></html>`;
 }
 
 export default {
