@@ -89,7 +89,7 @@ async function loadPrivateFile(env, path) {
     () => github(GH + "/repos/" + REPOSITORY + "/contents/" + path, installationToken.token));
   return atStage("FILE_DECODE", async () => {
     if (file.encoding !== "base64" || !file.content) throw Error("Unexpected data format");
-    const bytes = Uint8Array.from(atob(file.content.replace(/\\s/g, "")), c => c.charCodeAt(0));
+    const bytes = Uint8Array.from(atob(file.content.replace(/\s/g, "")), c => c.charCodeAt(0));
     return new TextDecoder().decode(bytes);
   });
 }
@@ -102,86 +102,6 @@ async function loadStudioHtml(env) {
   // come from the same-origin Access-protected API, not from a public asset.
   return html.replaceAll("./data/speaking-data.json", "/api/history")
     .replaceAll("data/speaking-data.json", "/api/history");
-}
-
-function dashboardHtml() {
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Private History · IELTS Speaking Studio</title>
-<style>
-:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#20332e;background:#f5f7f4}
-*{box-sizing:border-box}body{margin:0}header{background:#153f35;color:#fff;padding:30px max(4vw,20px)}
-main{max-width:1080px;margin:auto;padding:18px 18px 60px}h1{margin:6px 0}h2{font-size:19px;margin:0 0 12px}
-p{line-height:1.55}a{color:#17634e}header a{color:#d4f3e5}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px}
-.card{background:white;border:1px solid #dce7df;border-radius:15px;padding:20px;margin:14px 0;box-shadow:0 2px 14px #17362a0a}
-.grid .card{margin:0}.num{font-size:31px;font-weight:750;color:#155b47}.muted{color:#53675e}
-.controls{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-button,input{font:inherit}button{border:0;border-radius:8px;background:#206d57;color:white;padding:10px 15px;cursor:pointer}
-input{border:1px solid #b7c9be;border-radius:8px;padding:10px;max-width:100%;min-width:230px}
-.item{padding:13px 0;border-bottom:1px solid #e6ece7}.item:last-child{border:0}
-.meta{color:#58685e;font-size:13px;margin:4px 0}.tag{display:inline-block;background:#eaf3ed;border-radius:20px;padding:3px 9px;font-size:12px}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:8px 0}
-small{font-size:13px}footer{padding:0 18px 35px;text-align:center;color:#53675e}
-</style></head><body><header><small>IELTS SPEAKING STUDIO · PRIVATE</small><h1>My speaking history</h1>
-<p>Personal practice data · protected by Cloudflare Access</p>
-<a href="https://possakorn.github.io/ielts-speaking-studio-web/">Back to public practice site</a></header>
-<main><section class="card controls"><div><strong id="state">Loading private records…</strong><div class="meta" id="updated"></div></div>
-<button id="refresh" type="button">Refresh records</button></section>
-<div class="grid" id="metrics"></div>
-<section class="card"><h2>Practice sessions</h2><input id="search" type="search" placeholder="Search topics or questions" aria-label="Search practice sessions"><div id="sessions"></div></section>
-<section class="card"><h2>Recurring grammar and vocabulary corrections</h2><div id="errors"></div></section>
-<section class="card"><h2>Useful speaking phrases</h2><div id="phrases"></div></section>
-<section class="card"><h2>Recent reviews</h2><div id="reviews"></div></section></main>
-<footer>This page requests your private data only from its own protected Cloudflare Worker.</footer>
-<script>
-"use strict";
-const $=id=>document.getElementById(id);
-let records=null;
-const node=(tag,text,className)=>{const x=document.createElement(tag);x.textContent=String(text??"");if(className)x.className=className;return x};
-function empty(el,msg){el.replaceChildren(node("p",msg,"muted"))}
-function item(el,heading,description,sub){const wrap=node("div","","item");wrap.append(node("strong",heading));if(sub)wrap.append(node("div",sub,"meta"));if(description)wrap.append(node("p",description));el.append(wrap)}
-function render(){
-  if(!records)return;
-  const notes=Array.isArray(records.notes)?records.notes:[];
-  const errors=Array.isArray(records.errors)?records.errors:[];
-  const phrases=Array.isArray(records.phrases)?records.phrases:[];
-  const reviews=[...(records.dailyReviews||[]),...(records.weeklyReviews||[])];
-  const metrics=[["Sessions",notes.length],["Corrections",errors.length],["Speaking phrases",phrases.length],["Reviews",reviews.length]];
-  $("metrics").replaceChildren();
-  for(const [name,val] of metrics){const box=node("div","","card");box.append(node("div",val,"num"),node("div",name,"muted"));$("metrics").append(box)}
-  const query=$("search").value.trim().toLowerCase();
-  const filtered=notes.filter(n=>[n.topic,n.question,n.final,n.date,n.sessionSummary].some(v=>String(v??"").toLowerCase().includes(query)));
-  $("sessions").replaceChildren();
-  if(!filtered.length)empty($("sessions"),"No matching sessions.");
-  for(const n of [...filtered].reverse().slice(0,40)){
-    const summary=n.final||n.sessionSummary||n.progress||"No final answer recorded.";
-    item($("sessions"),n.topic||n.question||"Speaking session",summary,[n.date,n.category].filter(Boolean).join(" · "));
-  }
-  $("errors").replaceChildren();
-  for(const e of [...errors].reverse().slice(0,35)){item($("errors"),e.right||e.corrected||"Correction","Instead of: "+(e.wrong||e.original||"—"),e.target||e.type||e.category||"")}
-  if(!errors.length)empty($("errors"),"No corrections recorded.");
-  $("phrases").replaceChildren();
-  for(const p of [...phrases].reverse().slice(0,30)){item($("phrases"),p.phrase,p.example,p.meaning||p.source||"")}
-  if(!phrases.length)empty($("phrases"),"No phrases recorded.");
-  $("reviews").replaceChildren();
-  for(const r of reviews.reverse().slice(0,12)){item($("reviews"),r.title||"Practice review",r.biggestImprovement||r.improvement||r.assessment||r.bandAssessment||"",r.date||[r.weekStart,r.weekEnd].filter(Boolean).join(" – "))}
-  if(!reviews.length)empty($("reviews"),"No reviews recorded.");
-  $("updated").textContent="History source updated: "+(records.updated||"date not available");
-}
-async function load(){
- $("state").textContent="Loading private records…";$("refresh").disabled=true;
- try{
-   const res=await fetch("/api/history",{credentials:"same-origin",cache:"no-store",redirect:"manual"});
-   if(!res.ok)throw Error("API returned HTTP "+res.status);
-   const data=await res.json();
-   if(!data||typeof data!=="object"||!Array.isArray(data.notes))throw Error("Unexpected history response");
-   records=data;render();$("state").textContent="Private history connected";
- }catch(error){$("state").textContent="Unable to load private history";$("updated").textContent=error.message+" · Make sure you are signed in through Cloudflare Access."}
- finally{$("refresh").disabled=false}
-}
-$("search").addEventListener("input",render);$("refresh").addEventListener("click",load);load();
-</script></body></html>`;
 }
 
 export default {
