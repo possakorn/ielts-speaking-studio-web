@@ -1,0 +1,5 @@
+{
+  "name": "ielts-speaking-api",
+  "main": "worker/ielts-speaking-api.js",
+  "compatibility_date": "2026-12-12"
+}
