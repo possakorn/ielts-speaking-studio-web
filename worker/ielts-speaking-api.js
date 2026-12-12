@@ -43,12 +43,19 @@ async function appJwt(env) {
   return unsigned + "." + b64url(signature);
 }
 async function github(url, bearer, options = {}) {
-  const response = await fetch(url, {
-    ...options, headers: { ...headers, Authorization: "Bearer " + bearer, ...(options.headers || {}) },
-    redirect: "error"
-  });
+  let response;
+  try {
+    response = await fetch(url, {
+      ...options, headers: { ...headers, Authorization: "Bearer " + bearer, ...(options.headers || {}) },
+      redirect: "error"
+    });
+  } catch (error) {
+    // Distinguish a transport or request-configuration failure from a GitHub API response.
+    throw new Error("GITHUB_FETCH_" + (error?.name === "TypeError" ? "TYPE_ERROR" : "OTHER"));
+  }
   if (!response.ok) throw Error("GitHub request failed (" + response.status + ")");
-  return response.json();
+  try { return await response.json(); }
+  catch { throw new Error("GITHUB_RESPONSE_PARSE"); }
 }
 async function atStage(stage, callback) {
   try { return await callback(); }
@@ -56,7 +63,12 @@ async function atStage(stage, callback) {
     // Stage only: never return GitHub responses, credentials, PEM material, or JWTs.
     console.error("IELTS stage failed:", stage, String(error?.name || "Error"));
     const status = String(error?.message || "").match(/^GitHub request failed \(([0-9]{3})\)$/)?.[1];
-    const category = status ? "_HTTP_" + status : (error?.name === "TypeError" ? "_FETCH_OR_PARSE" : error?.name === "SyntaxError" ? "_PARSE" : "_OTHER");
+    const errorMessage = String(error?.message || "");
+    const category = status ? "_HTTP_" + status
+      : errorMessage === "GITHUB_FETCH_TYPE_ERROR" ? "_FETCH_TYPE_ERROR"
+      : errorMessage === "GITHUB_FETCH_OTHER" ? "_FETCH_OTHER"
+      : errorMessage === "GITHUB_RESPONSE_PARSE" ? "_RESPONSE_PARSE"
+      : "_OTHER";
     throw new Error("STAGE_" + stage + category);
   }
 }
@@ -105,11 +117,11 @@ export default {
           .find(s => message === "STAGE_" + s || message.startsWith("STAGE_" + s + "_"));
         if (stage) {
           const suffix = message.slice(("STAGE_" + stage).length);
-          code = /^(_HTTP_[0-9]{3}|_FETCH_OR_PARSE|_PARSE|_OTHER)?$/.test(suffix)
+          code = /^(_HTTP_[0-9]{3}|_FETCH_TYPE_ERROR|_FETCH_OTHER|_RESPONSE_PARSE|_OTHER)?$/.test(suffix)
             ? "STAGE_" + stage + suffix : "STAGE_" + stage;
         }
       }
-      return textResponse(JSON.stringify({ ok: false, diagnostic: code, workerVersion: "2026-12-12-diagnostic-v4" }), 502, "application/json; charset=utf-8");
+      return textResponse(JSON.stringify({ ok: false, diagnostic: code, workerVersion: "2026-12-12-diagnostic-v5" }), 502, "application/json; charset=utf-8");
     }
   }
 };
